@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Home</title>
+<style>
+  html,body{margin:0;height:100%;background:#05070a;overflow:hidden;cursor:none}
+  *{box-sizing:border-box}
+  #stage{position:absolute;inset:0;color:#fff;
+    font-family:"Inter","Roboto","Segoe UI",system-ui,-apple-system,sans-serif;
+    -webkit-font-smoothing:antialiased;user-select:none}
+
+  /* wallpaper */
+  #wall{position:absolute;inset:0}
+  #wall canvas{position:absolute;left:-4%;top:-4%;width:108%;height:108%;
+    animation:drift 90s ease-in-out infinite alternate}
+  @keyframes drift{from{transform:scale(1) translate(0,0)}to{transform:scale(1.08) translate(-2%,-1%)}}
+  .scrim{position:absolute;inset:0;pointer-events:none;
+    background:linear-gradient(180deg,rgba(0,0,0,.55) 0%,rgba(0,0,0,0) 32%,rgba(0,0,0,0) 46%,rgba(0,0,0,.78) 100%)}
+
+  /* top bar */
+  header{position:absolute;top:3.6vh;left:4vw;right:4vw;display:flex;align-items:center;justify-content:space-between}
+  .tabs{display:flex;gap:2.4vw;font-size:1.9vh;font-weight:600}
+  .tab{opacity:.5;padding:.4vh 0;letter-spacing:.3px}
+  .tab.on{opacity:1}
+  .tab.on::after{content:"";display:block;height:3px;border-radius:3px;background:#fff;margin-top:.5vh}
+  .clock{text-align:right;line-height:1}
+  .clock .t{font-size:3.1vh;font-weight:700;letter-spacing:.5px}
+  .clock .d{font-size:1.5vh;font-weight:500;opacity:.8;margin-top:.5vh}
+
+  /* dock */
+  main{position:absolute;left:0;right:0;bottom:7vh}
+  .rowlabel{margin:0 0 1.6vh 4vw;font-size:1.7vh;font-weight:600;opacity:.75;height:2vh}
+  #dock{display:flex;gap:1.5vw;padding:0 4vw;overflow:visible}
+  .tile{position:relative;flex:0 0 auto;width:12.4vw;height:12.4vw;max-width:150px;max-height:150px;
+    border-radius:1.6vw;display:grid;place-items:center;overflow:hidden;
+    background:#161b22;box-shadow:0 1vh 2.4vh rgba(0,0,0,.4);
+    transition:transform .18s cubic-bezier(.2,.8,.2,1),box-shadow .18s}
+  .tile img{width:62%;height:62%;object-fit:contain}
+  .tile .txt{font-size:2.2vh;font-weight:800;letter-spacing:-.5px;padding:0 6%}
+  .tile.focused{transform:scale(1.14) translateY(-1vh);z-index:5;
+    box-shadow:0 0 0 .4vh #fff,0 2vh 4vh rgba(0,0,0,.6)}
+  .caption{margin:2.4vh 0 0 4vw;font-size:2vh;font-weight:600;height:2.4vh;
+    opacity:.9;text-shadow:0 2px 10px rgba(0,0,0,.6);transition:opacity .15s}
+
+  /* edit mode */
+  .tile.editing{animation:wobble .4s ease-in-out infinite alternate}
+  @keyframes wobble{from{transform:scale(1.14) rotate(-1.4deg)}to{transform:scale(1.14) rotate(1.4deg)}}
+  .tile .rm{position:absolute;top:6%;right:6%;width:2.6vh;height:2.6vh;border-radius:50%;
+    background:#ff5a4f;color:#fff;display:none;place-items:center;font-size:1.8vh;font-weight:700}
+  .tile.editing .rm{display:grid}
+  #editbar{position:absolute;left:0;right:0;bottom:1.6vh;text-align:center;font-size:1.6vh;
+    opacity:0;transition:opacity .2s;font-weight:600}
+  #editbar.on{opacity:.85}
+
+  /* toast */
+  #toast{position:absolute;top:3vh;left:50%;transform:translate(-50%,-160%);
+    background:rgba(20,26,34,.9);border:1px solid rgba(255,255,255,.18);
+    padding:1.2vh 2.4vh;border-radius:5vh;font-size:1.8vh;font-weight:600;
+    transition:transform .3s cubic-bezier(.2,.8,.2,1)}
+  #toast.show{transform:translate(-50%,0)}
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="wall"></div>
+  <div class="scrim"></div>
+
+  <header>
+    <div class="tabs">
+      <div class="tab on">Apps</div>
+      <div class="tab">Inputs</div>
+      <div class="tab">TV</div>
+    </div>
+    <div class="clock"><div class="t" id="ct">--:--</div><div class="d" id="cd"></div></div>
+  </header>
+
+  <main>
+    <div class="rowlabel" id="rowlabel">Favourites</div>
+    <div id="dock"></div>
+    <div class="caption" id="caption"></div>
+  </main>
+
+  <div id="toast"></div>
+  <div id="editbar">Edit mode — ◀ ▶ move · OK remove · BACK to finish</div>
+</div>
+
+<script>
+/* ============================================================
+   YOUR APPS — edit this list.
+   name  : shown under the tile and used as the fallback label
+   bg    : tile background colour (or a CSS gradient)
+   fg    : text colour when there is no logo
+   label : short text drawn on the tile when there is no logo
+   launch: how to open the app on the TV (see LAUNCHING below)
+   ============================================================ */
+var APPS = [
+  { name:"Netflix",      bg:"#000000", fg:"#e50914", label:"NETFLIX" },
+  { name:"YouTube",      bg:"#ff0033", fg:"#ffffff", label:"YouTube" },
+  { name:"Prime Video",  bg:"#0f1a2b", fg:"#00a8e1", label:"prime" },
+  { name:"Disney+",      bg:"linear-gradient(135deg,#0a1a5c,#1f4fa8)", fg:"#ffffff", label:"Disney+" },
+  { name:"iPlayer",      bg:"linear-gradient(135deg,#ff2e7e,#c2008c)", fg:"#ffffff", label:"iPlayer" },
+  { name:"ITVX",         bg:"#102a2a", fg:"#19e68c", label:"ITVX" },
+  { name:"Channel 4",    bg:"#19143c", fg:"#ff3cac", label:"4" },
+  { name:"Spotify",      bg:"#121212", fg:"#1ed760", label:"Spotify" },
+  { name:"Browser",      bg:"#1b2330", fg:"#9fd0ff", label:"Web" }
+];
+
+/* ============================================================
+   LAUNCHING APPS
+   VIDAA keeps its native-app launch functions hidden, and the
+   exact names change between firmwares. This launcher tries the
+   methods that are known to appear on VIDAA, in order, and falls
+   back to a small message if none are present on your TV.
+   Once you have it installed, tell me what your TV reports and
+   I'll wire each tile to the right app for your firmware.
+   ============================================================ */
+function launch(app){
+  try{
+    // 1) Deep link / URL scheme, if you set one on the app above (app.launch)
+    if(app.launch && /^[a-z]+:/i.test(app.launch)){ location.href = app.launch; return; }
+    // 2) VIDAA native launch APIs seen on various firmwares
+    var w = window;
+    if(app.vidaaId){
+      if(typeof w.Hisense_InstallApp === "function" && typeof w.Hisense_StartApp === "function"){ w.Hisense_StartApp(app.vidaaId); return; }
+      if(w.vidaa && typeof w.vidaa.launchApp === "function"){ w.vidaa.launchApp(app.vidaaId); return; }
+      if(typeof w.launcherApp === "function"){ w.launcherApp(app.vidaaId); return; }
+    }
+    // 3) A plain web app URL, if you gave one
+    if(app.launch){ location.href = app.launch; return; }
+  }catch(e){}
+  toast("Open "+app.name+" — launch not wired yet");
+}
+
+/* ---------- wallpaper: dark scene with slow neon light bars ---------- */
+(function(){
+  var wall = document.getElementById("wall");
+  var c = document.createElement("canvas"); wall.appendChild(c);
+  var ctx = c.getContext("2d"), W, H, t = 0;
+  function size(){ W = c.width = Math.round(innerWidth*1.08); H = c.height = Math.round(innerHeight*1.08); }
+  size(); addEventListener("resize", size);
+  var bars = [];
+  for(var i=0;i<5;i++) bars.push({ y:0.18+i*0.13, hue:180+i*14, amp:0.02+Math.random()*0.02, ph:Math.random()*6.28, sp:0.0008+Math.random()*0.0007 });
+  function frame(){
+    t++;
+    var g = ctx.createLinearGradient(0,0,0,H);
+    g.addColorStop(0,"#070b12"); g.addColorStop(0.55,"#0a1420"); g.addColorStop(1,"#04070b");
+    ctx.fillStyle = g; ctx.fillRect(0,0,W,H);
+    // soft ground glow
+    var rg = ctx.createRadialGradient(W*0.5,H*0.95,0,W*0.5,H*0.95,H*0.8);
+    rg.addColorStop(0,"rgba(30,90,110,0.28)"); rg.addColorStop(1,"rgba(0,0,0,0)");
+    ctx.fillStyle = rg; ctx.fillRect(0,0,W,H);
+    // drifting neon bars
+    for(var i=0;i<bars.length;i++){
+      var b = bars[i], y = (b.y + Math.sin(t*b.sp*60 + b.ph)*b.amp)*H;
+      var lg = ctx.createLinearGradient(0,y-H*0.02,0,y+H*0.02);
+      var col = "hsla("+b.hue+",70%,60%,";
+      lg.addColorStop(0, col+"0)"); lg.addColorStop(0.5, col+"0.55)"); lg.addColorStop(1, col+"0)");
+      ctx.fillStyle = lg; ctx.fillRect(0, y-H*0.02, W, H*0.04);
+    }
+    requestAnimationFrame(frame);
+  }
+  frame();
+})();
+
+/* ---------- clock ---------- */
+function clock(){
+  var d = new Date();
+  var hh = String(d.getHours()).padStart(2,"0"), mm = String(d.getMinutes()).padStart(2,"0");
+  document.getElementById("ct").textContent = hh+":"+mm;
+  document.getElementById("cd").textContent = d.toLocaleDateString(undefined,{weekday:"short",day:"numeric",month:"short"});
+  setTimeout(clock, 1000 - d.getMilliseconds() + 5);
+}
+clock();
+
+/* ---------- build dock ---------- */
+var dock = document.getElementById("dock");
+var caption = document.getElementById("caption");
+var order = load();
+var tiles = [];
+function load(){ try{ return JSON.parse(localStorage.getItem("order")) || null; }catch(e){ return null; } }
+function save(){ try{ localStorage.setItem("order", JSON.stringify(order)); }catch(e){} }
+if(!order || order.length !== APPS.length){ order = APPS.map(function(_,i){ return i; }); save(); }
+
+function render(){
+  dock.innerHTML = ""; tiles = [];
+  order.forEach(function(idx, pos){
+    var app = APPS[idx];
+    var el = document.createElement("div");
+    el.className = "tile";
+    el.style.background = app.bg;
+    el.innerHTML = '<div class="rm">&times;</div>' +
+      (app.logo ? '<img src="'+app.logo+'" alt="">' :
+       '<div class="txt" style="color:'+(app.fg||'#fff')+'">'+esc(app.label||app.name)+'</div>');
+    el.addEventListener("mouseenter", function(){ focus(pos); });
+    dock.appendChild(el);
+    tiles.push(el);
+  });
+  focus(Math.min(cur, tiles.length-1));
+}
+function esc(s){ return String(s).replace(/[&<>]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;"}[c];}); }
+
+var cur = 0, editing = false;
+function focus(i){
+  cur = Math.max(0, Math.min(i, tiles.length-1));
+  tiles.forEach(function(t,j){ t.classList.toggle("focused", j===cur); t.classList.toggle("editing", editing && j===cur); });
+  var app = APPS[order[cur]];
+  caption.textContent = editing ? app.name : app.name;
+  var t = tiles[cur];
+  if(t) t.scrollIntoView({inline:"center", block:"nearest", behavior:"smooth"});
+}
+
+/* ---------- toast ---------- */
+var toastT;
+function toast(msg){
+  var el = document.getElementById("toast");
+  el.textContent = msg; el.classList.add("show");
+  clearTimeout(toastT); toastT = setTimeout(function(){ el.classList.remove("show"); }, 2600);
+}
+
+/* ---------- remote / keyboard ---------- */
+var holdTimer=null, held=false;
+addEventListener("keydown", function(e){
+  var k = e.keyCode;
+  // arrows: 37 L, 39 R, 38 U, 40 D (VIDAA also 4/5/6 on some remotes handled by browser)
+  if(k===37){ e.preventDefault(); move(-1); }
+  else if(k===39){ e.preventDefault(); move(1); }
+  else if(k===13){ // OK
+    e.preventDefault();
+    if(!e.repeat){
+      held=false;
+      holdTimer = setTimeout(function(){ held=true; toggleEdit(); }, 550);
+    }
+  }
+  else if(k===8 || k===461 || k===10009 || k===27){ // BACK / RETURN
+    e.preventDefault();
+    if(editing){ editing=false; document.getElementById("editbar").classList.remove("on"); focus(cur); toast("Saved"); }
+  }
+});
+addEventListener("keyup", function(e){
+  if(e.keyCode===13){
+    clearTimeout(holdTimer);
+    if(held){ held=false; return; }           // was a long-press
+    if(editing){ removeTile(); }               // OK in edit mode = remove
+    else { launch(APPS[order[cur]]); }         // OK = open app
+  }
+});
+
+function move(dir){
+  if(editing){
+    var ni = cur+dir;
+    if(ni<0||ni>=order.length) return;
+    var tmp = order[cur]; order[cur]=order[ni]; order[ni]=tmp;
+    save(); render(); focus(ni);
+  } else {
+    focus(cur+dir);
+  }
+}
+function toggleEdit(){
+  editing = !editing;
+  document.getElementById("editbar").classList.toggle("on", editing);
+  focus(cur);
+  toast(editing ? "Edit mode" : "Saved");
+}
+function removeTile(){
+  if(order.length<=1){ toast("Keep at least one app"); return; }
+  order.splice(cur,1); save(); render(); focus(Math.min(cur, order.length-1));
+  toast("Removed");
+}
+
+render();
+</script>
+</body>
+</html>
